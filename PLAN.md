@@ -108,3 +108,14 @@ Goal: continuous enforcement so restricted apps stay restricted, with speed/batt
 - [x] Unit tests for guarded-set math, drift detection, dumpsys parsing, profile defaults and summaries.
 
 Acceptance: with Guard on, an app promoted out of the restricted bucket returns to restricted within the profile interval, verified by read-back, and the app on screen is never re-restricted mid-use.
+
+## Phase 6: App cache cleaner
+
+Goal: reclaim app cache space with root, without touching app data.
+
+- [x] `CacheCommands` (pure): one-shot root script summing `/data/user/<u>/<pkg>/cache`, `code_cache`, `/data/user_de/<u>/<pkg>/cache` and `/storage/emulated/0/Android/data/<pkg>/cache` per app; clear script tries `pm clear --cache-only` (Android 12+) and falls back to removing cache directory contents as root on older releases.
+- [x] `CacheCleaner`: runs the scripts through `RootShell` with root-denied and failure handling.
+- [x] UI: CACHE CLEANER panel — scan app caches, total size, per-app cache size list with individual Clear buttons, Clear all, and freed-space notice after clearing.
+- [x] Unit tests for script generation, size/cleared parsing and byte formatting; scripts exercised on the rooted Android 10 emulator (size read, cache cleared via fallback, app data kept).
+
+Acceptance: scan lists each app's cache size; clearing removes cached files while app data (shared_prefs, databases) stays intact.

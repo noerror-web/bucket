@@ -113,3 +113,9 @@ Evolution X, AxionOS and DerpFest all expose the AOSP `am` and `cmd appops` comm
 - **A restricted app still gets notifications** — the app may hold an exemption (battery optimization allowlist or a foreground service). Check Android Settings > Apps > Battery > Unrestricted, or remove it from the battery optimization list.
 - **An app was updated or you rebooted and it is no longer restricted** — mark the app with the star to save a rule, then enable **Auto-reapply on boot & updates**. For continuous enforcement (not just boot/updates), enable **Guard** in the GUARD WATCHDOG panel. Check the status line and pending list in the REAPPLY RULES panel; if the phone's ROM blocks the foreground service at boot, open Bucket and tap **Apply all**. Some ROMs also block starting services from boot until the device is unlocked; unlock once after reboot.
 - **App list is empty** — refresh; if it stays empty, root is still connecting or the ROM blocks package queries. Check the error banner at the top of the screen.
+
+## Cache cleaner
+
+The **CACHE CLEANER** panel reads each app's cache size through root (internal cache, `code_cache`, device-encrypted cache and external `Android/data/<pkg>/cache`) and shows the total plus a per-app list with a Clear button. **Clear all** empties every listed app's cache and reports how much space was freed.
+
+Clearing touches cached files only — never app data, logins or settings. It tries `pm clear --cache-only` first (Android 12+) and falls back to deleting the cache-directory contents as root on older Android versions.

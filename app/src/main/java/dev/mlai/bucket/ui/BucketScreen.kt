@@ -97,6 +97,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.mlai.bucket.core.BatteryState
+import dev.mlai.bucket.core.CacheCommands
 import dev.mlai.bucket.core.DeviceProfile
 import dev.mlai.bucket.core.GuardProfile
 import dev.mlai.bucket.data.AppEntry
@@ -264,6 +265,14 @@ private fun ReadyContent(state: UiState, viewModel: BucketViewModel) {
                     state = state,
                     onEnabled = viewModel::setGuardEnabled,
                     onProfile = viewModel::setGuardProfile
+                )
+            }
+            item(key = "cache") {
+                CachePanel(
+                    state = state,
+                    onScan = viewModel::scanCache,
+                    onClear = viewModel::clearCache,
+                    onClearAll = viewModel::clearAllCache
                 )
             }
             item(key = "profiles") {
@@ -892,6 +901,128 @@ private fun GuardPanel(
                 rules.guardLastSummary?.let { summary ->
                     Spacer(Modifier.height(10.dp))
                     Text("Last run: $summary", style = MonoSmall.copy(fontSize = 9.5.sp), color = Muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CachePanel(
+    state: UiState,
+    onScan: () -> Unit,
+    onClear: (String) -> Unit,
+    onClearAll: () -> Unit
+) {
+    val cache = state.cache
+    val canAct = state.canAct && !cache.busy
+    val entries = cache.entries.filter { it.bytes > 0 }
+    Surface(
+        color = Surface,
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, Line)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("CACHE CLEANER", style = MonoLabel, color = Lime)
+                Spacer(Modifier.weight(1f))
+                if (cache.scanned) {
+                    Text(CacheCommands.formatBytes(cache.totalBytes), style = MonoLabel.copy(fontSize = 9.5.sp), color = Muted)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Reads app cache sizes through root and clears only cached files (internal, code_cache, external) — never app data, logins or settings.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onScan,
+                    enabled = canAct && state.apps.isNotEmpty(),
+                    modifier = Modifier.height(36.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Lime,
+                        contentColor = Ink,
+                        disabledContainerColor = Lime.copy(alpha = 0.18f),
+                        disabledContentColor = MutedDark
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp)
+                ) {
+                    Text(
+                        when {
+                            cache.scanning -> "Scanning…"
+                            cache.scanned -> "Rescan"
+                            else -> "Scan caches"
+                        },
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                if (cache.scanned && entries.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = onClearAll,
+                        enabled = canAct,
+                        modifier = Modifier.height(36.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp)
+                    ) {
+                        Text(
+                            if (cache.clearing) "Clearing…" else "Clear all",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (canAct) Lime else MutedDark
+                        )
+                    }
+                }
+            }
+            cache.error?.let { message ->
+                Spacer(Modifier.height(10.dp))
+                Text(message, style = MaterialTheme.typography.bodySmall, color = Coral)
+            }
+            if (cache.scanned && entries.isEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text("No app cache found.", style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+            if (entries.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = Line)
+                entries.forEach { entry ->
+                    val appName = state.apps.firstOrNull { it.packageName == entry.packageName }?.name ?: entry.packageName
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                appName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Paper,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                entry.packageName,
+                                style = MonoSmall.copy(fontSize = 9.sp),
+                                color = Muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            CacheCommands.formatBytes(entry.bytes),
+                            style = MonoSmall.copy(fontSize = 9.5.sp),
+                            color = Muted
+                        )
+                        TextButton(
+                            onClick = { onClear(entry.packageName) },
+                            enabled = canAct
+                        ) {
+                            Text("Clear", color = if (canAct) Lime else MutedDark)
+                        }
+                    }
                 }
             }
         }

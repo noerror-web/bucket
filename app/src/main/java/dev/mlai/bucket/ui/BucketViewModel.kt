@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.mlai.bucket.core.BatteryController
+import dev.mlai.bucket.core.CacheCommands
 import dev.mlai.bucket.core.BatteryState
 import dev.mlai.bucket.core.AppSnapshot
 import dev.mlai.bucket.core.DeviceProfile
@@ -19,6 +20,8 @@ import dev.mlai.bucket.core.RuleEvaluator
 import dev.mlai.bucket.core.RuleMode
 import dev.mlai.bucket.core.SavedRules
 import dev.mlai.bucket.data.AppEntry
+import dev.mlai.bucket.data.CacheCleaner
+import dev.mlai.bucket.data.CacheEntry
 import dev.mlai.bucket.data.GuardCoordinator
 import dev.mlai.bucket.data.InstalledAppsRepository
 import dev.mlai.bucket.data.ReapplyCoordinator
@@ -49,6 +52,17 @@ sealed class BulkDialog {
 
 data class UndoWindow(val changes: Map<String, RuleMode>, val message: String, val expiresAt: Long)
 
+data class CacheState(
+    val scanning: Boolean = false,
+    val clearing: Boolean = false,
+    val scanned: Boolean = false,
+    val entries: List<CacheEntry> = emptyList(),
+    val error: String? = null
+) {
+    val totalBytes: Long get() = entries.sumOf { it.bytes }
+    val busy: Boolean get() = scanning || clearing
+}
+
 data class UiState(
     val phase: LoadPhase = LoadPhase.CONNECTING,
     val profile: DeviceProfile? = null,
@@ -64,7 +78,8 @@ data class UiState(
     val refreshError: String? = null,
     val rules: SavedRules = SavedRules(),
     val undo: UndoWindow? = null,
-    val profileNameDraft: String = ""
+    val profileNameDraft: String = "",
+    val cache: CacheState = CacheState()
 ) {
     val pending: List<PendingRule>
         get() = RuleEvaluator.pending(
@@ -112,6 +127,7 @@ class BucketViewModel(application: Application) : AndroidViewModel(application) 
     private val repository = InstalledAppsRepository(application)
     private val ruleStore = RuleStore(application)
     private val coordinator = ReapplyCoordinator(application)
+    private val cacheCleaner = CacheCleaner()
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
     private var noticeId = 0L
@@ -492,6 +508,96 @@ class BucketViewModel(application: Application) : AndroidViewModel(application) 
             withContext(Dispatchers.IO) { ruleStore.setGuardProfile(profile) }
             _uiState.update {
                 it.copy(notice = nextNotice("Guard profile: ${profile.label}. ${profile.detail}", NoticeKind.SUCCESS))
+            }
+        }
+    }
+
+    fun scanCache() {
+        val state = _uiState.value
+        if (state.cache.busy) return
+        val packages = state.apps.map { it.packageName }
+        if (packages.isEmpty()) return
+        _uiState.update { it.copy(cache = it.cache.copy(scanning = true, error = null)) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) { runCatching { cacheCleaner.scan(packages) } }
+            outcome.onSuccess { entries ->
+                _uiState.update {
+                    it.copy(cache = it.cache.copy(scanning = false, scanned = true, entries = entries, error = null))
+                }
+            }.onFailure { failure ->
+                val (_, message) = failure.describe()
+                _uiState.update {
+                    it.copy(cache = it.cache.copy(scanning = false, error = message))
+                }
+            }
+        }
+    }
+
+    fun clearCache(packageName: String) {
+        val state = _uiState.value
+        if (state.cache.busy) return
+        val label = state.apps.firstOrNull { it.packageName == packageName }?.name ?: packageName
+        val before = state.cache.entries.firstOrNull { it.packageName == packageName }?.bytes ?: 0L
+        val packages = state.apps.map { it.packageName }
+        _uiState.update { it.copy(cache = it.cache.copy(clearing = true, error = null)) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    cacheCleaner.clear(listOf(packageName))
+                    val fresh = cacheCleaner.scan(packages)
+                    val after = fresh.firstOrNull { it.packageName == packageName }?.bytes ?: 0L
+                    fresh to maxOf(0L, before - after)
+                }
+            }
+            outcome.onSuccess { (fresh, freed) ->
+                _uiState.update {
+                    it.copy(
+                        cache = it.cache.copy(clearing = false, scanned = true, entries = fresh, error = null),
+                        notice = nextNotice(
+                            if (freed > 0) "Cleared ${CacheCommands.formatBytes(freed)} from $label." else "Cache cleared for $label.",
+                            NoticeKind.SUCCESS
+                        )
+                    )
+                }
+            }.onFailure { failure ->
+                val (_, message) = failure.describe()
+                _uiState.update {
+                    it.copy(cache = it.cache.copy(clearing = false, error = message), notice = nextNotice(message, NoticeKind.ERROR))
+                }
+            }
+        }
+    }
+
+    fun clearAllCache() {
+        val state = _uiState.value
+        if (state.cache.busy || state.cache.entries.isEmpty()) return
+        val before = state.cache.totalBytes
+        val targets = state.cache.entries.map { it.packageName }
+        val packages = state.apps.map { it.packageName }
+        _uiState.update { it.copy(cache = it.cache.copy(clearing = true, error = null)) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    cacheCleaner.clear(targets)
+                    val fresh = cacheCleaner.scan(packages)
+                    fresh to maxOf(0L, before - fresh.sumOf { it.bytes })
+                }
+            }
+            outcome.onSuccess { (fresh, freed) ->
+                _uiState.update {
+                    it.copy(
+                        cache = it.cache.copy(clearing = false, scanned = true, entries = fresh, error = null),
+                        notice = nextNotice(
+                            if (freed > 0) "Cleared ${CacheCommands.formatBytes(freed)} of app cache." else "App caches are already empty.",
+                            NoticeKind.SUCCESS
+                        )
+                    )
+                }
+            }.onFailure { failure ->
+                val (_, message) = failure.describe()
+                _uiState.update {
+                    it.copy(cache = it.cache.copy(clearing = false, error = message), notice = nextNotice(message, NoticeKind.ERROR))
+                }
             }
         }
     }
