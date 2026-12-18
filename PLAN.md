@@ -95,3 +95,16 @@ Goal: make ROM-specific failures easy to report.
 - [x] Document known command differences for Evolution X, AxionOS and DerpFest.
 
 Acceptance: a user on a ROM where a command fails can copy a report that names the failing command and the device profile.
+
+## Phase 5: Guard watchdog
+
+Goal: continuous enforcement so restricted apps stay restricted, with speed/battery profiles.
+
+- [x] `GuardEvaluator` (pure): guarded set = RESTRICT rules minus active-profile overrides; drift = guarded app no longer fully restricted; foreground package parsed from `dumpsys activity activities` (topResumedActivity with ResumedActivity fallback).
+- [x] `GuardCoordinator`: one cycle reads guarded apps' state via `BatteryController.inspect`, forces drifted apps back with a batched change, verifies by read-back, skips the app currently on screen, and records the last run summary.
+- [x] `GuardService`: special-use foreground service looping cycles at the profile interval (Optimized 90 s default, Aggressive 30 s, Balanced 300 s); quiet notification, stops itself when Guard is switched off or paused.
+- [x] Persistence in `RuleStore`: guard enabled, guard profile, last run time and summary; `BootReceiver` restarts Guard after reboot when enabled.
+- [x] UI: GUARD WATCHDOG panel with on/off toggle, guarded-app count, profile picker with interval labels and last-run summary.
+- [x] Unit tests for guarded-set math, drift detection, dumpsys parsing, profile defaults and summaries.
+
+Acceptance: with Guard on, an app promoted out of the restricted bucket returns to restricted within the profile interval, verified by read-back, and the app on screen is never re-restricted mid-use.

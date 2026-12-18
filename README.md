@@ -64,6 +64,19 @@ The **REAPPLY RULES** panel shows whether saved rules are in sync or how many it
 
 The data stays in the app's private Preferences DataStore (`bucket_rules`); it is not backed up or sent anywhere.
 
+## Guard watchdog
+
+The **GUARD WATCHDOG** panel turns on continuous enforcement: a low-importance foreground service re-checks every app with a "Keep restricted" rule and forces back any app Android promoted out of the restricted bucket (background alarms, JobScheduler work, push-triggered wakeups).
+
+- **Profile picker** — three check intervals: **Optimized** (every 90 s, default; best balance), **Aggressive** (every 30 s; catches background launches fastest, highest guard overhead) and **Balanced** (every 5 min; least overhead).
+- **Foreground protection** — the app currently on screen is never re-restricted mid-use; the Guard picks it up on the next cycle after you leave it.
+- **Overrides respected** — a guarded app that the active profile protects is not guarded at all.
+- **Survives reboot** — with Guard enabled, it restarts after boot alongside the reapply service.
+- **Last run** — the panel shows the most recent cycle result, e.g. `Guard: re-restricted 2 apps, verified.`
+
+The Guard's own battery cost is one batched root read plus (when something drifted) one batched change per cycle — negligible at Optimized interval with a normal guarded list, but it is not zero: prefer Optimized or Balanced over Aggressive unless you need instant catch.
+
+
 ## What it changes
 
 For a **Restrict** action Bucket runs, as root:
@@ -98,5 +111,5 @@ Evolution X, AxionOS and DerpFest all expose the AOSP `am` and `cmd appops` comm
 - **"Android state unavailable"** — the ROM blocks or renames `am`/`cmd appops` for root/shell. Update to a current build of your ROM and check that `su -c 'am get-standby-bucket --user 0 <package>'` works in a terminal app.
 - **An app shows "Partial" or "Not fully verified"** — one control took effect and the other did not, or the ROM exempts that app (common for system and protected packages). Tap refresh to re-read the real state.
 - **A restricted app still gets notifications** — the app may hold an exemption (battery optimization allowlist or a foreground service). Check Android Settings > Apps > Battery > Unrestricted, or remove it from the battery optimization list.
-- **An app was updated or you rebooted and it is no longer restricted** — mark the app with the star to save a rule, then enable **Auto-reapply on boot & updates**. Check the status line and pending list in the REAPPLY RULES panel; if the phone's ROM blocks the foreground service at boot, open Bucket and tap **Apply all**. Some ROMs also block starting services from boot until the device is unlocked; unlock once after reboot.
+- **An app was updated or you rebooted and it is no longer restricted** — mark the app with the star to save a rule, then enable **Auto-reapply on boot & updates**. For continuous enforcement (not just boot/updates), enable **Guard** in the GUARD WATCHDOG panel. Check the status line and pending list in the REAPPLY RULES panel; if the phone's ROM blocks the foreground service at boot, open Bucket and tap **Apply all**. Some ROMs also block starting services from boot until the device is unlocked; unlock once after reboot.
 - **App list is empty** — refresh; if it stays empty, root is still connecting or the ROM blocks package queries. Check the error banner at the top of the screen.

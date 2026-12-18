@@ -98,6 +98,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.mlai.bucket.core.BatteryState
 import dev.mlai.bucket.core.DeviceProfile
+import dev.mlai.bucket.core.GuardProfile
 import dev.mlai.bucket.data.AppEntry
 import dev.mlai.bucket.ui.theme.Amber
 import dev.mlai.bucket.ui.theme.BucketTheme
@@ -256,6 +257,13 @@ private fun ReadyContent(state: UiState, viewModel: BucketViewModel) {
                     onApplyAll = { viewModel.applyPending() },
                     onApplyOne = { viewModel.applyPending(it) },
                     onDismiss = viewModel::dismissPending
+                )
+            }
+            item(key = "guard") {
+                GuardPanel(
+                    state = state,
+                    onEnabled = viewModel::setGuardEnabled,
+                    onProfile = viewModel::setGuardProfile
                 )
             }
             item(key = "profiles") {
@@ -795,6 +803,95 @@ private fun ReapplyPanel(
                             Icon(Icons.Default.Close, contentDescription = "Dismiss pending ${app?.name ?: item.packageName}", tint = MutedDark, modifier = Modifier.size(16.dp))
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuardPanel(
+    state: UiState,
+    onEnabled: (Boolean) -> Unit,
+    onProfile: (GuardProfile) -> Unit
+) {
+    val rules = state.rules
+    val guardedCount = state.guardedPackages.size
+    val activeProfile = GuardProfile.fromName(rules.guardProfile.name)
+    Surface(
+        color = Surface,
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, Line)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("GUARD WATCHDOG", style = MonoLabel, color = Lime)
+                Spacer(Modifier.weight(1f))
+                val statusText = when {
+                    rules.paused -> "PAUSED"
+                    rules.guardEnabled -> "ON"
+                    else -> "OFF"
+                }
+                val statusColor = if (rules.guardEnabled && !rules.paused) Lime else Amber
+                Surface(color = statusColor.copy(alpha = 0.14f), shape = RoundedCornerShape(999.dp)) {
+                    Text(
+                        statusText,
+                        style = MonoLabel.copy(fontSize = 9.5.sp),
+                        color = statusColor,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Continuously re-restricts apps that Android promotes back out of the restricted bucket (background alarms, jobs, pushes). The app on screen is never touched mid-use.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted
+            )
+            Spacer(Modifier.height(12.dp))
+            ToggleRow(
+                title = "Enable Guard",
+                detail = if (guardedCount == 0) {
+                    "No apps to guard yet: add \"Keep restricted\" rules first."
+                } else {
+                    "Watching $guardedCount app${if (guardedCount == 1) "" else "s"} with \"Keep restricted\" rules."
+                },
+                checked = rules.guardEnabled,
+                onCheckedChange = onEnabled
+            )
+            if (rules.guardEnabled) {
+                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = Line)
+                Spacer(Modifier.height(12.dp))
+                Text("GUARD PROFILE", style = MonoLabel.copy(fontSize = 9.5.sp), color = Muted)
+                Spacer(Modifier.height(8.dp))
+                GuardProfile.entries.forEach { profile ->
+                    val selected = profile == activeProfile
+                    Surface(
+                        onClick = { onProfile(profile) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) Lime.copy(alpha = 0.12f) else Surface,
+                        border = BorderStroke(1.dp, if (selected) Lime else Line),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(profile.label, style = MaterialTheme.typography.titleSmall, color = if (selected) Lime else Paper)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    "every ${profile.pollIntervalSeconds}s",
+                                    style = MonoSmall.copy(fontSize = 9.sp),
+                                    color = Muted
+                                )
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Text(profile.detail, style = MaterialTheme.typography.bodySmall, color = Muted)
+                        }
+                    }
+                }
+                rules.guardLastSummary?.let { summary ->
+                    Spacer(Modifier.height(10.dp))
+                    Text("Last run: $summary", style = MonoSmall.copy(fontSize = 9.5.sp), color = Muted)
                 }
             }
         }

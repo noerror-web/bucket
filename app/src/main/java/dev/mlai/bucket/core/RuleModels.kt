@@ -27,7 +27,11 @@ data class SavedRules(
     val lastReapplyAt: Long? = null,
     val lastReapplySummary: String? = null,
     val profiles: List<AppProfile> = emptyList(),
-    val activeProfileId: String? = null
+    val activeProfileId: String? = null,
+    val guardEnabled: Boolean = false,
+    val guardProfile: GuardProfile = GuardProfile.OPTIMIZED,
+    val guardLastAt: Long? = null,
+    val guardLastSummary: String? = null
 )
 
 data class AppSnapshot(

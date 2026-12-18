@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.mlai.bucket.core.AppProfile
 import dev.mlai.bucket.core.AppSnapshot
+import dev.mlai.bucket.core.GuardProfile
 import dev.mlai.bucket.core.PendingReason
 import dev.mlai.bucket.core.PendingRule
 import dev.mlai.bucket.core.RuleCodec
@@ -37,6 +38,10 @@ class RuleStore(context: Context) {
         val LAST_SUMMARY = stringPreferencesKey("last_reapply_summary")
         val PROFILES = stringSetPreferencesKey("profiles")
         val ACTIVE_PROFILE = stringPreferencesKey("active_profile")
+        val GUARD_ENABLED = booleanPreferencesKey("guard_enabled")
+        val GUARD_PROFILE = stringPreferencesKey("guard_profile")
+        val GUARD_LAST_AT = longPreferencesKey("guard_last_at")
+        val GUARD_LAST_SUMMARY = stringPreferencesKey("guard_last_summary")
     }
 
     val rules: Flow<SavedRules> = data.data.map(::parse)
@@ -110,6 +115,21 @@ class RuleStore(context: Context) {
         }
     }
 
+    suspend fun setGuardEnabled(enabled: Boolean) {
+        data.edit { it[Keys.GUARD_ENABLED] = enabled }
+    }
+
+    suspend fun setGuardProfile(profile: GuardProfile) {
+        data.edit { it[Keys.GUARD_PROFILE] = profile.name }
+    }
+
+    suspend fun recordGuardRun(at: Long, summary: String) {
+        data.edit { prefs ->
+            prefs[Keys.GUARD_LAST_AT] = at
+            prefs[Keys.GUARD_LAST_SUMMARY] = summary
+        }
+    }
+
     suspend fun reconcile(snapshots: List<AppSnapshot>): List<PendingRule> {
         var detected: List<PendingRule> = emptyList()
         data.edit { prefs ->
@@ -169,7 +189,11 @@ class RuleStore(context: Context) {
         lastReapplyAt = prefs[Keys.LAST_AT],
         lastReapplySummary = prefs[Keys.LAST_SUMMARY],
         profiles = (prefs[Keys.PROFILES] ?: emptySet()).mapNotNull(RuleCodec::decodeProfile).sortedBy { it.name },
-        activeProfileId = prefs[Keys.ACTIVE_PROFILE]
+        activeProfileId = prefs[Keys.ACTIVE_PROFILE],
+        guardEnabled = prefs[Keys.GUARD_ENABLED] ?: false,
+        guardProfile = GuardProfile.fromName(prefs[Keys.GUARD_PROFILE]),
+        guardLastAt = prefs[Keys.GUARD_LAST_AT],
+        guardLastSummary = prefs[Keys.GUARD_LAST_SUMMARY]
     )
 
     private fun decodeRules(prefs: Preferences): Map<String, RuleMode> =

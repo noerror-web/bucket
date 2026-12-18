@@ -8,6 +8,8 @@ import dev.mlai.bucket.core.BatteryState
 import dev.mlai.bucket.core.AppSnapshot
 import dev.mlai.bucket.core.DeviceProfile
 import dev.mlai.bucket.core.AppProfile
+import dev.mlai.bucket.core.GuardEvaluator
+import dev.mlai.bucket.core.GuardProfile
 import dev.mlai.bucket.core.PendingReason
 import dev.mlai.bucket.core.PendingRule
 import dev.mlai.bucket.core.ProfileEvaluator
@@ -17,9 +19,11 @@ import dev.mlai.bucket.core.RuleEvaluator
 import dev.mlai.bucket.core.RuleMode
 import dev.mlai.bucket.core.SavedRules
 import dev.mlai.bucket.data.AppEntry
+import dev.mlai.bucket.data.GuardCoordinator
 import dev.mlai.bucket.data.InstalledAppsRepository
 import dev.mlai.bucket.data.ReapplyCoordinator
 import dev.mlai.bucket.data.RuleStore
+import dev.mlai.bucket.service.GuardService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -93,6 +97,8 @@ data class UiState(
         get() = apps.filter { !it.system && !it.state.restored }
     val activeProfile: AppProfile?
         get() = rules.profiles.firstOrNull { it.id == rules.activeProfileId }
+    val guardedPackages: List<String>
+        get() = GuardEvaluator.guardedPackages(rules.rules, activeProfile?.overrides ?: emptySet())
     val protectedUserApps: List<AppEntry>
         get() = apps.filter { !it.system && it.protectedReason != null }
     val canAct: Boolean
@@ -462,6 +468,31 @@ class BucketViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             withContext(Dispatchers.IO) { ruleStore.deleteProfile(id) }
             _uiState.update { it.copy(notice = nextNotice("Deleted \"$name\".", NoticeKind.SUCCESS)) }
+        }
+    }
+
+    fun setGuardEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { ruleStore.setGuardEnabled(enabled) }
+            if (enabled) GuardService.start(getApplication())
+            else GuardService.stop(getApplication())
+            _uiState.update {
+                it.copy(
+                    notice = nextNotice(
+                        if (enabled) "Guard on: restricted apps stay restricted." else "Guard off.",
+                        NoticeKind.SUCCESS
+                    )
+                )
+            }
+        }
+    }
+
+    fun setGuardProfile(profile: GuardProfile) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { ruleStore.setGuardProfile(profile) }
+            _uiState.update {
+                it.copy(notice = nextNotice("Guard profile: ${profile.label}. ${profile.detail}", NoticeKind.SUCCESS))
+            }
         }
     }
 
